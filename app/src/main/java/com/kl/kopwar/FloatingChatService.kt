@@ -110,7 +110,7 @@ var initialY = 0
 var touchX = 0f
 var touchY = 0f
 var moved = false
-​bubbleView.setOnTouchListener { _, event ->
+​bubbleView.setOnTouchListener { v, event ->
 when (event.action) {
 MotionEvent.ACTION_DOWN -> {
 initialX = bubbleParams.x
@@ -358,9 +358,9 @@ conn?.disconnect()
 super.onDestroy()
 try {
 if (isPanelOpen) windowManager.removeView(panelView)
-} catch (: Exception) { }
+} catch (e: Exception) { }
 try {
 windowManager.removeView(bubbleView)
-} catch (: Exception) { }
+} catch (e: Exception) { }
 }
 }
