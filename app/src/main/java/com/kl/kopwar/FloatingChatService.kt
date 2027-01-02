@@ -1,228 +1,366 @@
 package com.kl.kopwar
-
-import android.Manifest
-import android.app.Activity
+​import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import android.provider.Settings
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
-
-class MainActivity : Activity() {
-
-    private lateinit var apiKeyInput: EditText
-    private lateinit var overlayStatus: TextView
-    private lateinit var accessStatus: TextView
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
-            }
-        }
-
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0F172A"))
-        }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(40), dp(20), dp(30))
-        }
-
-        val title = TextView(this).apply {
-            text = "KL(ကိုယ်ပွား)"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        val subtitle = TextView(this).apply {
-            text = "စခရင်ပေါ်က စာသားတွေကို ဖတ်ပြီး Gemini Online AI နဲ့ မြန်မာလို ဖြေပေးမယ့် လက်ထောက်"
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(24))
-        }
-        root.addView(title)
-        root.addView(subtitle)
-
-        // API Key section
-        val keyLabel = TextView(this).apply {
-            text = "၁။ Gemini API Key ထည့်ပါ"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(8))
-        }
-        root.addView(keyLabel)
-
-        val prefs = getSharedPreferences("kl_prefs", MODE_PRIVATE)
-        apiKeyInput = EditText(this).apply {
-            hint = "AIza... နဲ့စတဲ့ API Key ထည့်ပါ"
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("api_key", ""))
-            background = roundedBox("#1E293B")
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        root.addView(apiKeyInput)
-
-        val saveKeyBtn = makeButton("API Key သိမ်းမယ်", "#3B5BFF") {
-            val key = apiKeyInput.text.toString().trim()
-            if (key.isEmpty()) {
-                Toast.makeText(this, "API Key အရင်ထည့်ပါ။", Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.edit().putString("api_key", key).apply()
-                Toast.makeText(this, "API Key သိမ်းပြီးပါပြီ။", Toast.LENGTH_SHORT).show()
-            }
-        }
-        root.addView(saveKeyBtn, topMargin(10))
-
-        // Overlay permission
-        overlayStatus = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(0, dp(24), 0, dp(8))
-        }
-        root.addView(overlayStatus)
-
-        val overlayBtn = makeButton("၂။ Floating Icon ခွင့်ပြုချက် ဖွင့်မယ်", "#334155") {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(intent)
-        }
-        root.addView(overlayBtn)
-
-        // Accessibility permission
-        accessStatus = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(0, dp(20), 0, dp(8))
-        }
-        root.addView(accessStatus)
-
-        val accessBtn = makeButton("၃။ စခရင်ဖတ်စနစ် (Accessibility) ဖွင့်မယ်", "#334155") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        root.addView(accessBtn)
-
-        // Start & Stop buttons
-        val startBtn = makeButton("KL(ကိုယ်ပွား) စတင်ဖွင့်မယ်", "#10B981") {
-            val key = apiKeyInput.text.toString().trim()
-            if (key.isNotEmpty()) {
-                prefs.edit().putString("api_key", key).apply()
-            }
-            if (prefs.getString("api_key", "").isNullOrBlank()) {
-                Toast.makeText(this, "API Key အရင်ထည့်ပြီး သိမ်းပါ။", Toast.LENGTH_SHORT).show()
-                return@makeButton
-            }
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Floating Icon ခွင့်ပြုချက် အရင်ဖွင့်ပါ။", Toast.LENGTH_SHORT).show()
-                return@makeButton
-            }
-            val serviceIntent = Intent(this, FloatingChatService::class.java)
-            startForegroundService(serviceIntent)
-            Toast.makeText(this, "KL ခလုတ် စခရင်ဘေးမှာ ပေါ်လာပါပြီ။", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(startBtn, topMargin(28))
-
-        val stopBtn = makeButton("KL(ကိုယ်ပွား) ပိတ်မယ်", "#EF4444") {
-            stopService(Intent(this, FloatingChatService::class.java))
-            Toast.makeText(this, "KL(ကိုယ်ပွား) ပိတ်လိုက်ပါပြီ။", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(stopBtn, topMargin(10))
-
-        val note = TextView(this).apply {
-            text = "မှတ်ချက်- API Key ကို ဖုန်းထဲတွင်သာ သိမ်းဆည်းထားပါသည်။ Zapya ဖြင့် သူများကို ပေးသုံးပါက သုံးသူတိုင်း ကိုယ်ပိုင် API Key ထည့်သုံးနိုင်ပါသည်။"
-            setTextColor(Color.parseColor("#64748B"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(24), 0, 0)
-        }
-        root.addView(note)
-
-        scroll.addView(root)
-        setContentView(scroll)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        val hasOverlay = Settings.canDrawOverlays(this)
-        overlayStatus.text = if (hasOverlay) {
-            "Floating Icon ခွင့်ပြုချက်: ဖွင့်ပြီး ✅"
-        } else {
-            "Floating Icon ခွင့်ပြုချက်: မဖွင့်ရသေး ❌"
-        }
-        overlayStatus.setTextColor(if (hasOverlay) Color.parseColor("#34D399") else Color.parseColor("#FBBF24"))
-
-        val hasAccess = isAccessibilityEnabled()
-        accessStatus.text = if (hasAccess) {
-            "စခရင်ဖတ်စနစ် (Accessibility): ဖွင့်ပြီး ✅"
-        } else {
-            "စခရင်ဖတ်စနစ် (Accessibility): မဖွင့်ရသေး ❌"
-        }
-        accessStatus.setTextColor(if (hasAccess) Color.parseColor("#34D399") else Color.parseColor("#FBBF24"))
-    }
-
-    private fun isAccessibilityEnabled(): Boolean {
-        if (ScreenReaderService.instance != null) return true
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.contains("$packageName/")
-    }
-
-    private fun dp(value: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
-    }
-
-    private fun roundedBox(hex: String): GradientDrawable {
-        return GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.parseColor(hex))
-        }
-    }
-
-    private fun makeButton(label: String, hex: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            isAllCaps = false
-            background = roundedBox(hex)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setOnClickListener { onClick() }
-        }
-    }
-
-    private fun topMargin(dpVal: Int): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            topMargin = dp(dpVal)
-        }
-    }
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+​class FloatingChatService : Service() {
+​private lateinit var windowManager: WindowManager
+private lateinit var bubbleView: TextView
+private lateinit var bubbleParams: WindowManager.LayoutParams
+private lateinit var panelView: LinearLayout
+private lateinit var panelParams: WindowManager.LayoutParams
+​private lateinit var answerText: TextView
+private lateinit var questionInput: EditText
+private lateinit var readScreenCheck: CheckBox
+private lateinit var sendBtn: Button
+​private var isPanelOpen = false
+private val mainHandler = Handler(Looper.getMainLooper())
+​override fun onBind(intent: Intent?): IBinder? = null
+​override fun onCreate() {
+super.onCreate()
+startAsForeground()
+windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+setupBubble()
+setupPanel()
+}
+​private fun startAsForeground() {
+val channelId = "kl_kopwar_channel"
+val channel = NotificationChannel(
+channelId,
+"KL(ကိုယ်ပွား)",
+NotificationManager.IMPORTANCE_LOW
+)
+val nm = getSystemService(NotificationManager::class.java)
+nm.createNotificationChannel(channel)
+​val notification = Notification.Builder(this, channelId)
+.setContentTitle("KL(ကိုယ်ပွား) အလုပ်လုပ်နေပါသည်")
+.setContentText("စခရင်ဘေးက KL ခလုတ်ကို နှိပ်ပြီး မေးမြန်းနိုင်ပါသည်။")
+.setSmallIcon(android.R.drawable.ic_dialog_info)
+.build()
+​if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+} else {
+startForeground(101, notification)
+}
+}
+​private fun dp(value: Int): Int {
+return TypedValue.applyDimension(
+TypedValue.COMPLEX_UNIT_DIP,
+value.toFloat(),
+resources.displayMetrics
+).toInt()
+}
+​private fun setupBubble() {
+bubbleView = TextView(this).apply {
+text = "KL"
+setTextColor(Color.WHITE)
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+typeface = Typeface.DEFAULT_BOLD
+gravity = Gravity.CENTER
+background = GradientDrawable().apply {
+shape = GradientDrawable.OVAL
+setColor(Color.parseColor("#3B5BFF"))
+setStroke(dp(2), Color.WHITE)
+}
+elevation = dp(6).toFloat()
+}
+​bubbleParams = WindowManager.LayoutParams(
+dp(56),
+dp(56),
+WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+PixelFormat.TRANSLUCENT
+).apply {
+gravity = Gravity.TOP or Gravity.START
+x = dp(16)
+y = dp(240)
+}
+​var initialX = 0
+var initialY = 0
+var touchX = 0f
+var touchY = 0f
+var moved = false
+​bubbleView.setOnTouchListener { _, event ->
+when (event.action) {
+MotionEvent.ACTION_DOWN -> {
+initialX = bubbleParams.x
+initialY = bubbleParams.y
+touchX = event.rawX
+touchY = event.rawY
+moved = false
+true
+}
+MotionEvent.ACTION_MOVE -> {
+val dx = (event.rawX - touchX).toInt()
+val dy = (event.rawY - touchY).toInt()
+if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+moved = true
+}
+bubbleParams.x = initialX + dx
+bubbleParams.y = initialY + dy
+windowManager.updateViewLayout(bubbleView, bubbleParams)
+true
+}
+MotionEvent.ACTION_UP -> {
+if (!moved) {
+togglePanel()
+}
+true
+}
+else -> false
+}
+}
+​windowManager.addView(bubbleView, bubbleParams)
+}
+​private fun setupPanel() {
+panelView = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(dp(14), dp(12), dp(14), dp(12))
+background = GradientDrawable().apply {
+shape = GradientDrawable.RECTANGLE
+cornerRadius = dp(18).toFloat()
+setColor(Color.parseColor("#EE161B26"))
+setStroke(dp(1), Color.parseColor("#4F6BFF"))
+}
+}
+​// Header row
+val header = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+}
+val title = TextView(this).apply {
+text = "KL(ကိုယ်ပွား) AI"
+setTextColor(Color.WHITE)
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+typeface = Typeface.DEFAULT_BOLD
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+}
+val closeBtn = Button(this).apply {
+text = "ပိတ်"
+setTextColor(Color.WHITE)
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+setPadding(dp(10), dp(4), dp(10), dp(4))
+background = GradientDrawable().apply {
+cornerRadius = dp(8).toFloat()
+setColor(Color.parseColor("#334155"))
+}
+setOnClickListener { hidePanel() }
+}
+header.addView(title)
+header.addView(closeBtn)
+panelView.addView(header)
+​// Read screen toggle
+readScreenCheck = CheckBox(this).apply {
+text = "လက်ရှိစခရင်ပေါ်က စာတွေကို ဖတ်ပြီးဖြေမယ်"
+setTextColor(Color.parseColor("#CBD5E1"))
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+isChecked = true
+setPadding(0, dp(6), 0, dp(6))
+}
+panelView.addView(readScreenCheck)
+​// Answer scroll view
+val scroll = ScrollView(this).apply {
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+dp(190)
+)
+background = GradientDrawable().apply {
+cornerRadius = dp(10).toFloat()
+setColor(Color.parseColor("#0F172A"))
+}
+setPadding(dp(10), dp(8), dp(10), dp(8))
+}
+answerText = TextView(this).apply {
+text = "မေးချင်တာကို အောက်မှာ ရိုက်ပြီး 'မေးမယ်' နှိပ်ပါ။"
+setTextColor(Color.parseColor("#F1F5F9"))
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+}
+scroll.addView(answerText)
+panelView.addView(scroll)
+​// Input row
+val inputRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+setPadding(0, dp(8), 0, 0)
+}
+questionInput = EditText(this).apply {
+hint = "ဥပမာ- အခု ဘာထွက်လဲ / ဘာသာပြန်ပေး"
+setHintTextColor(Color.parseColor("#94A3B8"))
+setTextColor(Color.WHITE)
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+maxLines = 3
+background = GradientDrawable().apply {
+cornerRadius = dp(10).toFloat()
+setColor(Color.parseColor("#1E293B"))
+}
+setPadding(dp(10), dp(8), dp(10), dp(8))
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+marginEnd = dp(8)
+}
+}
+sendBtn = Button(this).apply {
+text = "မေးမယ်"
+setTextColor(Color.WHITE)
+setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+background = GradientDrawable().apply {
+cornerRadius = dp(10).toFloat()
+setColor(Color.parseColor("#3B5BFF"))
+}
+setPadding(dp(12), dp(8), dp(12), dp(8))
+setOnClickListener { askGemini() }
+}
+inputRow.addView(questionInput)
+inputRow.addView(sendBtn)
+panelView.addView(inputRow)
+​panelParams = WindowManager.LayoutParams(
+dp(320),
+WindowManager.LayoutParams.WRAP_CONTENT,
+WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+PixelFormat.TRANSLUCENT
+).apply {
+gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+y = dp(90)
+}
+}
+​private fun togglePanel() {
+if (isPanelOpen) hidePanel() else showPanel()
+}
+​private fun showPanel() {
+if (!isPanelOpen) {
+windowManager.addView(panelView, panelParams)
+isPanelOpen = true
+}
+}
+​private fun hidePanel() {
+if (isPanelOpen) {
+windowManager.removeView(panelView)
+isPanelOpen = false
+}
+}
+​private fun askGemini() {
+val question = questionInput.text.toString().trim()
+if (question.isEmpty()) {
+answerText.text = "မေးခွန်းလေး အရင်ရိုက်ထည့်ပေးပါ။"
+return
+}
+​val prefs = getSharedPreferences("kl_prefs", MODE_PRIVATE)
+val apiKey = prefs.getString("api_key", "")?.trim() ?: ""
+if (apiKey.isEmpty()) {
+answerText.text = "Gemini API Key မထည့်ရသေးပါ။ KL(ကိုယ်ပွား) app ထဲပြန်ဝင်ပြီး API Key ထည့်သိမ်းပေးပါ။"
+return
+}
+​val includeScreen = readScreenCheck.isChecked
+val screenText = if (includeScreen) ScreenReaderService.getCurrentScreenText() else ""
+​if (includeScreen && ScreenReaderService.instance == null) {
+answerText.text = "စခရင်ဖတ်ဖို့ Accessibility Service မဖွင့်ရသေးပါ။ KL(ကိုယ်ပွား) app ထဲကနေ ဖွင့်ပေးပါ။"
+return
+}
+​sendBtn.isEnabled = false
+answerText.text = "စဉ်းစားနေပါသည်..."
+​Thread {
+val result = callGeminiApi(apiKey, question, screenText)
+mainHandler.post {
+answerText.text = result
+questionInput.setText("")
+sendBtn.isEnabled = true
+}
+}.start()
+}
+​private fun callGeminiApi(apiKey: String, question: String, screenText: String): String {
+var conn: HttpURLConnection? = null
+return try {
+val endpoint =
+"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+requestMethod = "POST"
+connectTimeout = 15000
+readTimeout = 30000
+doOutput = true
+setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+}
+​val prompt = if (screenText.isNotEmpty()) {
+"""
+သင်သည် KL(ကိုယ်ပွား) ဖြစ်သည်။ မြန်မာဘာသာဖြင့် တိကျ၊ ရှင်းလင်းပြီး အတိုချုပ် ပြန်ဖြေပါ။
+အောက်ပါ စခရင်ပေါ်မှ ဖတ်ယူထားသော စာသားများကို အခြေခံပြီး မေးခွန်းကို ဖြေပါ။
+(ထီဂဏန်း၊ ငွေကြေးစသည့် အရေးကြီးအချက်များပါလျှင် ကိုယ်တိုင်တစ်ချက်ပြန်စစ်ရန် သတိပေးပါ။)
+​--- စခရင်ပေါ်က စာသားများ ---
+$screenText
+--- ပြီးဆုံး ---
+​မေးခွန်း: $question
+""".trimIndent()
+} else {
+"သင်သည် KL(ကိုယ်ပွား) ဖြစ်သည်။ မြန်မာဘာသာဖြင့် ရှင်းလင်းတိကျစွာ ဖြေပါ။\n\nမေးခွန်း: $question"
+}
+​val partObj = JSONObject().put("text", prompt)
+val contentObj = JSONObject().put("parts", JSONArray().put(partObj))
+val bodyObj = JSONObject().put("contents", JSONArray().put(contentObj))
+​OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+writer.write(bodyObj.toString())
+writer.flush()
+}
+​val code = conn.responseCode
+val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+val responseText = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use {
+it.readText()
+}
+​if (code !in 200..299) {
+return "API Error (code): API Key မှန်/မမှန် သို့မဟုတ် အင်တာနက်လိုင်း စစ်ကြည့်ပါ။\nresponseText"
+}
+​val json = JSONObject(responseText)
+val candidates = json.optJSONArray("candidates")
+if (candidates != null && candidates.length() > 0) {
+val first = candidates.getJSONObject(0)
+val parts = first.optJSONObject("content")?.optJSONArray("parts")
+if (parts != null && parts.length() > 0) {
+return parts.getJSONObject(0).optString("text", "အဖြေမရရှိပါ။")
+}
+}
+"အဖြေထုတ်ယူလို့ မရပါ။ ပြန်စမ်းကြည့်ပါ။"
+} catch (e: Exception) {
+"ချိတ်ဆက်မှု အမှားအယွင်း: ${e.localizedMessage ?: e.toString()}"
+} finally {
+conn?.disconnect()
+}
+}
+​override fun onDestroy() {
+super.onDestroy()
+try {
+if (isPanelOpen) windowManager.removeView(panelView)
+} catch (: Exception) { }
+try {
+windowManager.removeView(bubbleView)
+} catch (: Exception) { }
+}
 }
